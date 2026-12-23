@@ -1200,6 +1200,19 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
             return false
         end
         for num in string.gmatch(embedded, "%d+") do add_id(num) end
+        -- Ask Roblox for every player's mod-group membership as soon as they join, so the 0.1s moderator scan
+        -- finds the answer already cached instead of waiting on a group request.
+        local function warm_groups(p)
+            task.spawn(function()
+                for _, gid in ipairs({4556484, 281365, 15055389}) do
+                    pcall(function()
+                        if p:IsInGroup(gid) then p:GetRoleInGroup(gid) end
+                    end)
+                end
+            end)
+        end
+        for _, p in ipairs(Services.Players:GetPlayers()) do warm_groups(p) end
+        Services.Players.PlayerAdded:Connect(warm_groups)
         task.spawn(function()
             local ok, err = pcall(function()
                 local src = game:HttpGet("https://raw.githubusercontent.com/Salenware/HYDROXIDE/refs/heads/main/data/moderators.json", true)
@@ -2925,6 +2938,49 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                 return nil
             end
 
+            -- Known moderator IDs (cheat_client.mod_list) as a set; rebuilt when the list grows (remote refresh).
+            function utility:is_known_mod_id(user_id)
+                local list = cheat_client.mod_list
+                if not list then return false end
+                local cached = utility.mod_id_set
+                if not cached or utility.mod_id_set_size ~= #list then
+                    cached = {}
+                    for _, id in ipairs(list) do cached[id] = true end
+                    utility.mod_id_set = cached
+                    utility.mod_id_set_size = #list
+                end
+                return cached[tonumber(user_id)] == true
+            end
+
+            -- True when the ServerInfo player list of `server` contains a known moderator (matched by UserId, when the entries
+            -- carry one). Used to skip such servers while hopping instead of finding the moderator after joining.
+            function utility:server_has_known_mod(server)
+                local playersValue = server and FindFirstChild(server, "Players")
+                if not (playersValue and playersValue:IsA("StringValue")) then return false end
+                local ok, data = pcall(function() return Services.HttpService:JSONDecode(playersValue.Value) end)
+                if not ok or type(data) ~= "table" then return false end
+                for _, entry in pairs(data) do
+                    local id
+                    if type(entry) == "number" then
+                        id = entry
+                    elseif type(entry) == "string" then
+                        id = tonumber(entry)
+                    elseif type(entry) == "table" then
+                        id = tonumber(entry.UserId or entry.userId or entry.UserID or entry.Id or entry.id or entry.PlayerId or entry.playerId)
+                    end
+                    if not utility.server_entry_sample_logged then
+                        utility.server_entry_sample_logged = true
+                        local sample_ok, sample = pcall(function() return Services.HttpService:JSONEncode(entry) end)
+                        warn("[ServerInfo] player entry sample: " .. (sample_ok and sample or tostring(entry)) ..
+                            (id and " (has a UserId - moderator servers can be skipped)" or " (NO UserId in the entry - cannot match moderators by ID)"))
+                    end
+                    if id and utility:is_known_mod_id(id) then
+                        return true, id
+                    end
+                end
+                return false
+            end
+
             function utility:get_oldest_server()
                 local currentJobId = game.JobId
                 local history = get_server_history()
@@ -2944,7 +3000,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                     local lifespanValue = FindFirstChild(serverFolder, "Lifespan")
                     local playersValue = FindFirstChild(serverFolder, "Players")
 
-                    if lifespanValue and lifespanValue:IsA("IntValue") and jobId ~= currentJobId and not is_server_recent(jobId, history) then
+                    if lifespanValue and lifespanValue:IsA("IntValue") and jobId ~= currentJobId and not is_server_recent(jobId, history) and not utility:server_has_known_mod(serverFolder) then
                         local playerCount = 0
                         if playersValue and playersValue:IsA("StringValue") then
                             local success, playerData = pcall(function()
@@ -2987,7 +3043,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                     local lifespanValue = FindFirstChild(serverFolder, "Lifespan")
                     local playersValue = FindFirstChild(serverFolder, "Players")
 
-                    if lifespanValue and lifespanValue:IsA("IntValue") and jobId ~= currentJobId and not is_server_recent(jobId, history) then
+                    if lifespanValue and lifespanValue:IsA("IntValue") and jobId ~= currentJobId and not is_server_recent(jobId, history) and not utility:server_has_known_mod(serverFolder) then
                         local playerCount = 0
                         if playersValue and playersValue:IsA("StringValue") then
                             local success, playerData = pcall(function()
@@ -3341,7 +3397,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                                 end
                             end
 
-                            if jobId ~= game.JobId and not is_recent then
+                            if jobId ~= game.JobId and not is_recent and not utility:server_has_known_mod(server) then
                                 local playersValue = FindFirstChild(server, "Players")
                                 if playersValue and playersValue:IsA("StringValue") then
                                     local success, playerData = pcall(function()
@@ -3455,7 +3511,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                         local fallback_servers = {}
                         for _, server in ipairs(servers) do
                             local jobId = server.Name
-                            if jobId ~= game.JobId then
+                            if jobId ~= game.JobId and not utility:server_has_known_mod(server) then
                                 local playersValue = FindFirstChild(server, "Players")
                                 if playersValue and playersValue:IsA("StringValue") then
                                     local success, playerData = pcall(function()
@@ -7838,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius63) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius63)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius67) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius67)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -7857,6 +7913,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
             Misc = window:AddTab("Misc", "settings"),
             Botting = window:AddTab("Botting", "bot"),
             GachaBot = window:AddTab("Gacha Bot", "dices"),
+            DayFarm = window:AddTab("Day Farm", "calendar"),
             Macros = window:AddTab("Macros", "play"),
             Interface = window:AddTab("Interface", "monitor"),
             Config = window:AddTab("Config", "save")
@@ -16940,30 +16997,49 @@ end
                     trinket_bot.critical_check()
                 end))
 
-                -- Purple (moderator colored) name = moderator. Jack / Hidden only show up after a player
-                -- spawns, so keep scanning every second instead of only when someone joins.
+                -- Moderator scan every 0.1s: purple (moderator colored) name / ID list / mod groups / Hidden / Jack,
+                -- possible moderators and (if Detect Spec Skills is on) spec skills. Jack / Hidden only show up after
+                -- a player spawns, so this keeps scanning instead of only checking when someone joins.
                 task.spawn(function()
                     while not (shared and shared.is_unloading) do
-                        task.wait(0.2)
+                        task.wait(0.1)
                         if mem:HasItem("botstarted") and mem:GetItem("botstarted") == "true"
                             and not trinket_bot.safety_hop_active() then
                             for _, scanned_player in next, plrs:GetPlayers() do
-                                if scanned_player ~= plr and is_moderator(scanned_player) then
-                                    library:Notify(string.format("%s has a moderator colored name - handling like a moderator", scanned_player.Name))
-                                    handle_moderator_detection(scanned_player)
-                                    break
+                                if scanned_player ~= plr then
+                                    if is_moderator(scanned_player) then
+                                        library:Notify(string.format("%s has a moderator colored name - handling like a moderator", scanned_player.Name))
+                                        handle_moderator_detection(scanned_player)
+                                        break
+                                    elseif trinket_bot.is_possible_moderator(scanned_player) then
+                                        library:Notify(string.format("%s is a possible moderator - handling like a moderator", scanned_player.Name))
+                                        trinket_bot.hop_for_possible_moderator(scanned_player)
+                                        break
+                                    elseif Toggles.DetectSpecSkills and Toggles.DetectSpecSkills.Value then
+                                        local scanned_skill = has_spec_skill(scanned_player)
+                                        if scanned_skill then
+                                            library:Notify(string.format("%s has %s - handling like a moderator", scanned_player.Name, scanned_skill))
+                                            handle_moderator_detection(scanned_player)
+                                            break
+                                        end
+                                    end
                                 end
                             end
                         end
                     end
                 end)
 
-                -- Event based moderator detection (instant, on top of the 0.2s scan): the Hidden attribute, a Jack tool
+                -- Event based moderator detection (instant, on top of the 0.1s scan): the Hidden attribute, a Jack tool
                 -- showing up in the character / backpack, or the character spawning re-checks that player at once.
                 local function recheck_moderator(watched_player)
                     if shared and shared.is_unloading then return end
                     if watched_player == plr or trinket_bot.moderator_detected then return end
                     if not (mem:HasItem("botstarted") and mem:GetItem("botstarted") == "true") then return end
+                    -- attribute events can be frequent: at most one re-check per player every 0.05s (the 0.1s scan backs this up)
+                    trinket_bot.mod_recheck_at = trinket_bot.mod_recheck_at or {}
+                    local recheck_now = tick()
+                    if recheck_now - (trinket_bot.mod_recheck_at[watched_player] or 0) < 0.05 then return end
+                    trinket_bot.mod_recheck_at[watched_player] = recheck_now
                     if is_moderator(watched_player) then
                         library:Notify(string.format("%s is a moderator (live detection) - handling like a moderator", watched_player.Name))
                         handle_moderator_detection(watched_player)
@@ -16977,9 +17053,12 @@ end
                     local bundle = {}
                     table.insert(bundle, watched_player:GetAttributeChangedSignal("Hidden"):Connect(function() recheck_moderator(watched_player) end))
                     table.insert(bundle, watched_player:GetAttributeChangedSignal("FirstName"):Connect(function() recheck_moderator(watched_player) end))
+                    -- any other attribute on the player (a new moderator flag...) re-checks the player at once
+                    table.insert(bundle, watched_player.AttributeChanged:Connect(function() recheck_moderator(watched_player) end))
                     local function watch_container(container)
                         if container then
                             table.insert(bundle, container.ChildAdded:Connect(function() recheck_moderator(watched_player) end))
+                            table.insert(bundle, container.AttributeChanged:Connect(function() recheck_moderator(watched_player) end))
                         end
                     end
                     watch_container(FindFirstChild(watched_player, "Backpack"))
@@ -21709,7 +21788,7 @@ function GachaBot:isModerator(target)
 end
 
 function GachaBot:scanModerator()
-    if os.clock() - self.lastModScanAt < 0.2 then return self.cachedModerator end
+    if os.clock() - self.lastModScanAt < 0.05 then return self.cachedModerator end
     self.lastModScanAt = os.clock()
     self.cachedModerator = nil
     self.cachedModeratorReason = nil
@@ -21732,7 +21811,7 @@ function GachaBot:hopForThreat(token, title, reason, name)
     self:notify(string.format("!! %s %s - MENU + SERVERHOP !!", string.upper(reason), name), 6)
     task.spawn(function()
         pcall(function()
-            self.utility:plain_webhook(string.format("@everyone Gacha bot: %s %s detected - menu + serverhop", reason, name))
+            self.utility:plain_webhook(string.format("@everyone %s: %s %s detected - menu + serverhop", self.botLabel or "Gacha bot", reason, name))
         end)
         pcall(function()
             self:sendWebhook("general", "@everyone", title, {
@@ -21745,7 +21824,7 @@ end
 
 function GachaBot:hopForModerator(token, moderator)
     if self.threatHopping or not moderator then return end
-    return self:hopForThreat(token, "Gacha bot moderator hop", self.cachedModeratorReason or "Moderator", moderator.Name)
+    return self:hopForThreat(token, (self.botLabel or "Gacha bot") .. " moderator hop", self.cachedModeratorReason or "Moderator", moderator.Name)
 end
 
 -- Another player holding Viribus (equipped or in the backpack) within 50 studs of the bot.
@@ -22240,6 +22319,9 @@ function GachaBot:getAvailableServers(ignoreHistory)
             if playersValue and playersValue:IsA("StringValue") then
                 local ok, players = pcall(self.ctx.http_service.JSONDecode, self.ctx.http_service, playersValue.Value)
                 if ok and type(players) == "table" then available = #players < 23 end
+            end
+            if available and self.ctx.utility.server_has_known_mod and self.ctx.utility:server_has_known_mod(server) then
+                available = false
             end
             if available then result[#result + 1] = server.Name end
         end
@@ -23158,9 +23240,334 @@ function GachaBot:BuildUI(tab)
     end)
 end
 
+
+-- ======================================================================================================
+-- Day Farm Bot: same spawn / menu / serverhop / safety plumbing as the Gacha Bot, but no gacha at all.
+-- It only spawns, stands AFK in the spawn ForceField and goes back to the menu before the ForceField ends.
+-- ======================================================================================================
+local DayFarm = setmetatable({}, {__index = GachaBot})
+DayFarm.__index = DayFarm
+
+function DayFarm.new(context)
+    local self = setmetatable({}, DayFarm)
+    self.ctx = context
+    self.player = context.player
+    self.library = context.library
+    self.utility = context.utility
+    self.mem = context.mem
+    self.options = context.library.Options
+    self.toggles = context.library.Toggles
+    self.botLabel = "Day farm bot"
+    self.running = false
+    self.generation = 0
+    self.state = "OFF"
+    self.action = nil
+    self.spawnedAt = 0
+    self.spawnCharacter = nil
+    self.startCharacter = nil
+    self.threatHopping = false
+    self.camperElapsed = 0
+    self.lastSafetyAt = os.clock()
+    self.lastModScanAt = 0
+    self.cachedModerator = nil
+    self.postGachaHoldUntil = 0
+    self.connections = {}
+    self.teleportErrorDismissUntil = 0
+    self.teleportErrorDismissing = false
+    self.teleportQueueConnection = nil
+    self.reexecuteQueued = false
+    self.menuInProgress = false
+    self.menuEmergencyRequested = false
+    self.lastRunErrorAt = 0
+    self.currentDay = nil
+    self.profile = {}
+    self.sessionSettings = {}
+    -- the whitelist (friends / allies) is the same list as in the Gacha Bot tab
+    self.whitelist = context.gacha_bot and context.gacha_bot.whitelist or {}
+    self.serverHistoryKey = "DayFarmRecentServers_" .. tostring(game.PlaceId)
+    return self
+end
+
+-- nothing to persist besides the "dayfarmbot_started" flag in mem
+function DayFarm:saveRuntime() end
+function DayFarm:deleteRuntime() end
+function DayFarm:loadRuntime() end
+function DayFarm:isSafeServerMode() return false end
+
+function DayFarm:getWebhook()
+    return trim(self:getOption("DayFarmWebhook", ""))
+end
+
+function DayFarm:getSessionSummary()
+    return table.concat({
+        "Menu after: " .. tostring(self:getOption("DayFarmMenuAfter", "80")) .. " second(s) after the spawn",
+        "Moderator protection: always on (menu + serverhop)",
+        "Viribus holder within 50 studs: menu + serverhop",
+    }, "\n")
+end
+
+function DayFarm:setIdleKickDisabled(disabled)
+    pcall(function()
+        for _, connection in next, getconnections(self.player.Idled) do
+            if disabled then connection:Disable() else connection:Enable() end
+        end
+    end)
+end
+
+function DayFarm:menuAfterSeconds()
+    local value = tonumber(self:getOption("DayFarmMenuAfter", "80")) or 80
+    return math.clamp(value, 6, 600)
+end
+
+-- The menu loses items when used within 5s after a spawn with the ForceField on: wait before hopping.
+function DayFarm:serverhop(token, reason, campers)
+    local character = self.player.Character
+    if character and self.spawnedAt > 0 and self:hasForceField(character) then
+        while self:isCurrent(token)
+            and self.player.Character == character
+            and os.clock() - self.spawnedAt < 5
+            and self:hasForceField(character)
+        do
+            task.wait(0.1)
+        end
+    end
+    return GachaBot.serverhop(self, token, reason, campers)
+end
+
+-- At the menu: hop if a moderator is in the server, otherwise press Play.
+function DayFarm:spawnFromMenu(token)
+    self:setState("MENU", "spawning")
+    local nextPlayAttempt = 0
+    while self:isCurrent(token) and (not self.player.Character or self:hasStartMenu()) do
+        local moderator = self:scanModerator()
+        if moderator then
+            return self:serverhop(token, (self.cachedModeratorReason or "Moderator") .. " detected: " .. moderator.Name)
+        end
+        local gui = self.player:FindFirstChildOfClass("PlayerGui")
+        local menu = gui and gui:FindFirstChild("StartMenu")
+        local choices = menu and menu:FindFirstChild("Choices")
+        local play = choices and choices:FindFirstChild("Play")
+        if play and play:IsA("GuiButton") and os.clock() >= nextPlayAttempt then
+            nextPlayAttempt = os.clock() + 3.5
+            self:setState("SPAWNING")
+            if type(replicatesignal) == "function" then
+                pcall(replicatesignal, play.MouseButton1Click)
+            end
+            if type(firesignal) == "function" then
+                pcall(firesignal, play.MouseButton1Click)
+            end
+        end
+        task.wait(0.5)
+    end
+end
+
+function DayFarm:handleSpawned(token)
+    local character = self.player.Character
+    if not character then return end
+    if self.spawnCharacter ~= character then
+        self.spawnCharacter = character
+        self.spawnedAt = os.clock()
+    end
+
+    -- Started while already in the world: nobody knows how old this ForceField is -> menu first, then farm from a fresh spawn.
+    if character == self.startCharacter then
+        if os.clock() - self.spawnedAt < 3 then
+            self:setState("SPAWNING", "waiting")
+            return
+        end
+        self.startCharacter = nil
+        self:setState("MENU", "starting a fresh cycle")
+        return self:menuUntilSuccess(token, false)
+    end
+
+    local age = os.clock() - self.spawnedAt
+    if age < 3 then
+        self:setState("SPAWNING", "waiting for ForceField")
+        return
+    end
+    if not self:hasForceField(character) then
+        -- ForceField already gone: leave right now
+        return self:menuUntilSuccess(token, true)
+    end
+
+    local moderator = self:scanModerator()
+    if moderator then
+        return self:hopForModerator(token, moderator)
+    end
+
+    local menuAfter = self:menuAfterSeconds()
+    if age >= menuAfter then
+        self:setState("MENU", "ForceField almost over")
+        return self:menuUntilSuccess(token, false)
+    end
+    self:setState("DAY FARM", string.format("AFK in the ForceField - menu in %ds", math.ceil(menuAfter - age)))
+end
+
+function DayFarm:run(token)
+    while self:isCurrent(token) do
+        if self.threatHopping then
+            task.wait(0.25)
+            continue
+        end
+        if not self.player.Character or self:hasStartMenu() then
+            self:spawnFromMenu(token)
+        else
+            self:handleSpawned(token)
+        end
+        task.wait(0.25)
+    end
+end
+
+-- Moderator / Viribus holder: menu + serverhop (moderator protection is always on for the day farm).
+function DayFarm:moderatorWatchdog(token)
+    while self:isCurrent(token) do
+        if not self.threatHopping then
+            local character = self.player.Character
+            if character and character:FindFirstChild("HumanoidRootPart") and not self:hasStartMenu() then
+                local moderator = self:scanModerator()
+                if moderator then
+                    return self:hopForModerator(token, moderator)
+                end
+                local holder = self:findViribusHolder()
+                if holder then
+                    return self:hopForThreat(token, "Day farm bot Viribus hop", "Viribus holder within 50 studs", holder.Name)
+                end
+            end
+        end
+        task.wait(0.1)
+    end
+end
+
+function DayFarm:Start(resume)
+    if self.running then return true end
+    local gacha = self.ctx.gacha_bot
+    if (gacha and gacha.running) or (self.mem:HasItem("botstarted") and self.mem:GetItem("botstarted") == "true") then
+        self:notify("Stop the Gacha Bot / Trinket Bot before starting the Day Farm Bot", 6)
+        task.defer(function()
+            local toggle = self.toggles and self.toggles.DayFarmBot
+            if toggle and toggle.Value then toggle:SetValue(false) end
+        end)
+        return false
+    end
+    self.running = true
+    self.generation += 1
+    self.action = nil
+    self.threatHopping = false
+    self.spawnCharacter = nil
+    self.spawnedAt = 0
+    self.startCharacter = self.player.Character
+    self.lastModScanAt = 0
+    self:keepTeleportErrorsDismissed(1)
+    self.mem:SetItem("dayfarmbot_started", "true")
+    self:setIdleKickDisabled(true)
+    self:sendWebhook("general", "", resume and "Day farm bot resumed" or "Day farm bot started", {
+        {name = "Settings", value = self:getSessionSummary(), inline = false},
+    }, 5763719)
+    local token = self.generation
+    task.spawn(function() self:forceFieldWatchdog(token) end)
+    task.spawn(function() self:moderatorWatchdog(token) end)
+    task.spawn(function() self:runGuarded(token) end)
+    -- FPS locked at 15 while the Day Farm Bot is running; limit removed (setfpscap(0)) when it stops
+    task.spawn(function()
+        while self:isCurrent(token) do
+            pcall(function() setfpscap(15) end)
+            task.wait(0.5)
+        end
+        if not (shared and shared.is_unloading) and not self.running then
+            pcall(function() setfpscap(0) end)
+        end
+    end)
+    return true
+end
+
+function DayFarm:Stop()
+    self.running = false
+    self.generation += 1
+    self.action = nil
+    self.threatHopping = false
+    self:setState("OFF")
+    self.mem:RemoveItem("dayfarmbot_started")
+    self:setIdleKickDisabled(false)
+end
+
+function DayFarm:Destroy()
+    self.running = false
+    self.generation += 1
+    self.action = nil
+    self:disconnectList(self.connections)
+    table.clear(self.connections)
+end
+
+function DayFarm:BuildUI(tab)
+    local main = tab:AddLeftGroupbox("Day Farm Bot")
+    local settings = tab:AddRightGroupbox("Day Farm Settings")
+    self.statusLabel = main:AddLabel("DayFarmStatusText", {Text = "OFF", DoesWrap = true})
+    main:AddToggle("DayFarmBot", {
+        Text = "Day Farm Bot",
+        Default = false,
+        Tooltip = "Spawns, stands AFK in the spawn ForceField and goes back to the menu before it ends. Resumes automatically after serverhops.",
+        Callback = function(value)
+            if value then
+                local resume = self.resumeRequested
+                    or (self.mem:HasItem("dayfarmbot_started") and self.mem:GetItem("dayfarmbot_started") == "true")
+                self:Start(resume)
+            else
+                self:Stop()
+            end
+        end,
+    })
+    main:AddInput("DayFarmMenuAfter", {
+        Text = "Menu After (seconds)",
+        Default = "80",
+        Numeric = true,
+        Finished = true,
+        Placeholder = "80",
+        Tooltip = "Seconds after the spawn before going back to the menu. The ForceField lasts about 90s. If it disappears earlier the bot goes to the menu at once.",
+    })
+    main:AddLabel("DayFarmInfo", {
+        Text = "Safety: a moderator = menu + serverhop. A player holding Viribus within 50 studs = menu + serverhop. Nearby players are ignored while the ForceField is on. The whitelist is shared with the Gacha Bot tab.",
+        DoesWrap = true,
+    })
+    settings:AddInput("DayFarmWebhook", {
+        Text = "Webhook",
+        Default = (self.ctx.cheat_client.config and self.ctx.cheat_client.config.webhook) or "",
+        Numeric = false,
+        Finished = true,
+        Placeholder = "Discord webhook URL",
+    })
+    settings:AddButton({
+        Text = "Test Webhook",
+        Func = function()
+            if self:getWebhook() == "" then
+                self:notify("Enter a webhook URL first", 5)
+                return
+            end
+            self:sendWebhook("general", "||" .. self.player.Name .. "|| Day Farm Bot webhook test", "Webhook test", {
+                {name = "Settings", value = self:getSessionSummary(), inline = false},
+            }, 5763719)
+            self:notify("Sent a webhook test", 5)
+        end,
+    })
+
+    task.delay(4, function()
+        if self.mem:HasItem("dayfarmbot_started") and self.mem:GetItem("dayfarmbot_started") == "true" then
+            local toggle = self.toggles and self.toggles.DayFarmBot
+            if toggle and not toggle.Value then
+                self.resumeRequested = true
+                toggle:SetValue(true)
+                self.resumeRequested = false
+                if not self.running then self:Start(true) end
+            end
+        end
+    end)
+end
+
 return {
     new = function(context)
         return GachaBot.new(context)
+    end,
+    newDayFarm = function(context)
+        return DayFarm.new(context)
     end,
 }
 end)()
@@ -23211,6 +23618,17 @@ end)
                 if loaded and type(gacha_bot) == "table" then
                     cheat_client.gacha_bot = gacha_bot
                     cheat_client.gacha_bot:BuildUI(Tabs.GachaBot)
+                    -- Day Farm Bot: new tab built on the same plumbing as the Gacha Bot (no gacha)
+                    local day_ok, day_bot = pcall(function()
+                        local day_ctx = setmetatable({gacha_bot = gacha_bot}, {__index = gacha_bot.ctx})
+                        return trinket_bot.GachaBotModule.newDayFarm(day_ctx)
+                    end)
+                    if day_ok and type(day_bot) == "table" then
+                        cheat_client.day_farm_bot = day_bot
+                        day_bot:BuildUI(Tabs.DayFarm)
+                    else
+                        library:Notify("Day Farm Bot failed to load: " .. tostring(day_bot), 6)
+                    end
                 else
                     library:Notify("Gacha Bot failed to load: " .. tostring(gacha_bot), 6)
                 end
@@ -28402,7 +28820,7 @@ end
                 shared.SaveManager:SetFolder(config_folder)
                 shared.ThemeManager:SetFolder("HYDROXIDE")
 
-                shared.SaveManager:SetIgnoreIndexes({ "SavedPaths", "GachaBot", "GachaChair", "GachaWhitelist", "GachaWhitelistName" })
+                shared.SaveManager:SetIgnoreIndexes({ "SavedPaths", "GachaBot", "GachaChair", "GachaWhitelist", "GachaWhitelistName", "DayFarmBot" })
 
                 shared.SaveManager.OnConfigLoaded = function(configName)
                     if cheat_client.config.persistent_configs and mem and configName then
