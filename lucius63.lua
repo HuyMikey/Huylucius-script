@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius67) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius67)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius68) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius68)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13890,6 +13890,111 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
 
             -- ===== end Shifting bot =====
 
+            -- ===== Present popper: while the path runs, any "Present" in the inventory is equipped and left-clicked =====
+            -- (works like the Trinket Shift click). What comes out (items in the backpack) goes through the normal backpack
+            -- logic, so a "Trinkets to Kick On" item still starts pick up -> wait 3s -> reset -> kick.
+            local function find_present_tool()
+                local function scan(container)
+                    if not container then return nil end
+                    for _, child in ipairs(container:GetChildren()) do
+                        if child:IsA("Tool") and string.lower((child.Name:gsub("%s", ""))) == "present" then
+                            return child
+                        end
+                    end
+                    return nil
+                end
+                return scan(plr.Character) or scan(FindFirstChild(plr, "Backpack"))
+            end
+
+            trinket_bot.pop_present_once = function()
+                local character = plr.Character
+                local humanoid = character and FindFirstChildOfClass(character, "Humanoid")
+                local root = character and FindFirstChild(character, "HumanoidRootPart")
+                if not (character and humanoid and root) or humanoid.Health <= 0 then return false end
+                local tool = find_present_tool()
+                if not tool then return false end
+
+                -- tools that did not disappear after several clicks are left alone for a while
+                trinket_bot.present_attempts = trinket_bot.present_attempts or {}
+                local record = trinket_bot.present_attempts[tool]
+                if record and record.count >= 4 and tick() - record.last < 30 then return false end
+                if record and record.count >= 4 then record = nil end
+                record = record or {count = 0, last = 0}
+                trinket_bot.present_attempts[tool] = record
+                record.count += 1
+                record.last = tick()
+
+                trinket_bot.madrasian_action_in_progress = true
+                local previous_priority = trinket_bot.priority_tool_action
+                trinket_bot.priority_tool_action = true
+                local ok, err = pcall(function()
+                    local backpack = FindFirstChild(plr, "Backpack")
+                    if backpack and tool.Parent == backpack then
+                        humanoid:EquipTool(tool)
+                        local equip_start = tick()
+                        while tool.Parent ~= character and tick() - equip_start < 2 and trinket_bot.path_running do
+                            task.wait(0.05)
+                        end
+                    end
+                    if tool.Parent ~= character then return end
+                    local round_trip = 0.1
+                    pcall(function() round_trip = math.clamp((plr:GetNetworkPing() or 0.05) * 2, 0.05, 1.5) end)
+                    task.wait(math.clamp(0.15 + round_trip, 0.2, 1.2))
+                    library:Notify("Present - clicking to pop it")
+                    trigger_madrasian_left_click(get_default_mouse_payload())
+                    task.wait(0.6)
+                end)
+                trinket_bot.priority_tool_action = previous_priority
+                trinket_bot.madrasian_action_in_progress = false
+                if not ok then
+                    library:Notify("Present pop error: " .. tostring(err))
+                end
+                trinket_bot.equip_hold_weapon()
+                return true
+            end
+
+            trinket_bot.start_present_supervisor = function()
+                local token = {}
+                trinket_bot.present_supervisor_token = token
+                task.spawn(function()
+                    while trinket_bot.present_supervisor_token == token
+                        and trinket_bot.path_running and not (shared and shared.is_unloading) do
+                        task.wait(0.5)
+                        local character = plr.Character
+                        local root = character and FindFirstChild(character, "HumanoidRootPart")
+                        if root and not trinket_bot.test_mode
+                            and mem:HasItem("botstarted") and mem:GetItem("botstarted") == "true"
+                            and find_present_tool()
+                            and not (shared and shared.is_unloading)
+                            -- never while any safety / sequence is running (safety always has priority)
+                            and not trinket_bot.combat_proximity_kicked and not trinket_bot.moderator_detected
+                            and not (trinket_bot.safety_hop_active and trinket_bot.safety_hop_active())
+                            and not trinket_bot.spawn_wait_active and not trinket_bot.critical_checking
+                            and not trinket_bot.gate_in_progress and not trinket_bot.gate_sequence_in_progress
+                            and not trinket_bot.reset_in_progress and not trinket_bot.kick_sequence_started
+                            and not trinket_bot.kick_sequence_active and not trinket_bot.madrasian_action_in_progress
+                            and not emergency_gate_requested
+                            and not FindFirstChildOfClass(character, "ForceField")
+                            and not cs:HasTag(character, "Danger") then
+                            -- a pop can summon a ghost / rift: not while another player is within the combat-kick radius
+                            local player_near = false
+                            for _, other_player in next, plrs:GetPlayers() do
+                                if other_player ~= plr and not trinket_bot.is_other_bot(other_player) then
+                                    local other_root = other_player.Character and FindFirstChild(other_player.Character, "HumanoidRootPart")
+                                    if other_root and (other_root.Position - root.Position).Magnitude <= 450 then
+                                        player_near = true
+                                        break
+                                    end
+                                end
+                            end
+                            if not player_near then
+                                pcall(trinket_bot.pop_present_once)
+                            end
+                        end
+                    end
+                end)
+            end
+
             -- Where to tween to (18 studs) so the spawn ForceField gets removed, chosen by the obstacles around `origin`:
             --   behind blocked -> go forward, front blocked -> go backward, left blocked -> go right, right blocked -> go left,
             --   all 4 sides blocked -> go 15 studs UP. Nothing blocked -> forward. Obstacles are found with raycasts.
@@ -19101,6 +19206,7 @@ end
 
 
                 trinket_bot.start_shift_supervisor()
+                trinket_bot.start_present_supervisor()
 
                 local trinkets_list = {}
                 for _,object in next, ws:GetChildren() do
