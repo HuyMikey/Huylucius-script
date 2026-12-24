@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius71) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius71)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius72) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius72)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13953,11 +13953,14 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                     if tool.Parent ~= character then return end
                     local round_trip = 0.1
                     pcall(function() round_trip = math.clamp((plr:GetNetworkPing() or 0.05) * 2, 0.05, 1.5) end)
-                    task.wait(math.clamp(0.15 + round_trip, 0.2, 1.2))
+                    -- hold the Present for 1s (+ ping) before clicking, and keep it in hand for 2s after the click:
+                    -- switching to the weapon too early stops the gift box from opening
+                    task.wait(1 + round_trip)
+                    if tool.Parent ~= character then return end
                     library:Notify("Present - clicking to pop it")
                     trinket_bot.present_drop_until = tick() + 25
                     trigger_madrasian_left_click(get_default_mouse_payload())
-                    task.wait(0.6)
+                    task.wait(2)
                 end)
                 trinket_bot.priority_tool_action = previous_priority
                 trinket_bot.madrasian_action_in_progress = false
