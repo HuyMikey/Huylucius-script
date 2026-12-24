@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius68) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius68)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius70) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius70)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13906,6 +13906,20 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                 return scan(plr.Character) or scan(FindFirstChild(plr, "Backpack"))
             end
 
+            -- Items that come out of a Present and are handled at once: dropped (Howler Friend through the Howler Friend drop), Ice Essence is popped.
+            trinket_bot.present_drop_keys = {"nightstone", "lannis", "whitekingamulet", "howlerfriend", "iceessence"}
+            trinket_bot.is_present_drop_item = function(item_name)
+                local compact = string.lower((tostring(item_name):gsub("%s", "")))
+                for _, key in ipairs(trinket_bot.present_drop_keys) do
+                    if string.find(compact, key, 1, true) then return true end
+                end
+                return false
+            end
+            -- only items that show up shortly after a Present was popped
+            trinket_bot.in_present_drop_window = function()
+                return trinket_bot.present_drop_until ~= nil and tick() < trinket_bot.present_drop_until
+            end
+
             trinket_bot.pop_present_once = function()
                 local character = plr.Character
                 local humanoid = character and FindFirstChildOfClass(character, "Humanoid")
@@ -13941,6 +13955,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                     pcall(function() round_trip = math.clamp((plr:GetNetworkPing() or 0.05) * 2, 0.05, 1.5) end)
                     task.wait(math.clamp(0.15 + round_trip, 0.2, 1.2))
                     library:Notify("Present - clicking to pop it")
+                    trinket_bot.present_drop_until = tick() + 25
                     trigger_madrasian_left_click(get_default_mouse_payload())
                     task.wait(0.6)
                 end)
@@ -13974,6 +13989,11 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                             and not trinket_bot.reset_in_progress and not trinket_bot.kick_sequence_started
                             and not trinket_bot.kick_sequence_active and not trinket_bot.madrasian_action_in_progress
                             and not emergency_gate_requested
+                            -- last point + Stay In Server off = the path ends with a serverhop: stop popping, hop first;
+                            -- the Presents stay in the inventory and get popped in the next server
+                            and not (trinket_bot.current_path_target_index and trinket_bot.path_points
+                                and trinket_bot.current_path_target_index >= #trinket_bot.path_points
+                                and not (Toggles.StayInServer and Toggles.StayInServer.Value))
                             and not FindFirstChildOfClass(character, "ForceField")
                             and not cs:HasTag(character, "Danger") then
                             -- a pop can summon a ghost / rift: not while another player is within the combat-kick radius
@@ -15470,6 +15490,8 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                 howler_guard.busy = false
                 return dropped
             end
+
+            trinket_bot.howler_drop = howler_guard.drop
 
             -- Priority helper (stored on trinket_bot to avoid new locals/upvalues): items selected in Pickup Mythics/Artifacts are always collected
             -- before anything else (nearest-first inside each priority group).
@@ -26412,7 +26434,7 @@ end
                 end)
             end
 
-            local function drop_item(item)
+            local function drop_item(item, force)
                 if not (mem:HasItem("botstarted") and mem:GetItem("botstarted") == "true") then
                     return
                 end
@@ -26430,7 +26452,7 @@ end
                 end
                 currently_dropping = true
 
-                if not (Options.AutoDropItems and Options.AutoDropItems.Value) then
+                if not force and not (Options.AutoDropItems and Options.AutoDropItems.Value) then
                     currently_dropping = false
                     return
                 end
@@ -26439,8 +26461,8 @@ end
                     currently_dropping = false
                     return
                 end
-                local selected_items = Options.AutoDropItems.Value
-                local should_drop = false
+                local selected_items = (Options.AutoDropItems and Options.AutoDropItems.Value) or {}
+                local should_drop = force == true
 
                 for dropdown_name, enabled in pairs(selected_items) do
                     if enabled and item.Name:gsub(" ", "") == dropdown_name:gsub(" ", "") then
@@ -26459,7 +26481,8 @@ end
 
                     local character = plr.Character
                     if character and character:FindFirstChild("Humanoid") then
-                        local is_scroll = item.Name:lower():find("scroll of") ~= nil
+                        -- Ice Essence (also when forced after a Present) is POPPED, never dropped
+                        local is_scroll = not force and item.Name:lower():find("scroll of") ~= nil
                         local is_ice_essence = item.Name == "Ice Essence"
                         local is_pop_only = (item.Name == "Scroll of Telorum" or item.Name == "Scroll of Trahere" or item.Name == "Ice Essence")
                         local should_try_use = is_scroll or is_ice_essence or is_pop_only
@@ -26625,12 +26648,38 @@ end
                         end
                     end
 
+                    -- Came out of a popped Present: Night Stone / Lannis / White King Amulet / Howler Friend are dropped, Ice Essence is
+                    -- popped, all at once (an item that is in "Trinkets to Kick On" is never dropped: the kick sequence owns it).
+                    if trinket_bot.in_present_drop_window() and trinket_bot.is_present_drop_item(obj.Name) then
+                        local is_kick_item = false
+                        if Toggles.KickOnTrinket and Toggles.KickOnTrinket.Value and Options.KickTrinketList
+                            and type(Options.KickTrinketList.Value) == "table" then
+                            for kick_name, kick_enabled in next, Options.KickTrinketList.Value do
+                                if kick_enabled ~= false and obj.Name:gsub(" ", "") == kick_name:gsub(" ", "") then
+                                    is_kick_item = true
+                                    break
+                                end
+                            end
+                        end
+                        if not is_kick_item then
+                            if string.find(string.lower((obj.Name:gsub("%s", ""))), "howlerfriend", 1, true) then
+                                task.spawn(function()
+                                    if trinket_bot.howler_drop then trinket_bot.howler_drop() end
+                                end)
+                            else
+                                task.spawn(drop_item, obj, true)
+                            end
+                            return
+                        end
+                    end
+
                     task.wait(0.67)
 
                     for _, item in ipairs(backpack:GetChildren()) do
                         if item then
                             local success, is_tool = pcall(function() return item:IsA("Tool") end)
-                            if success and is_tool and not droppedTools[item.Name] then
+                            if success and is_tool and not droppedTools[item.Name]
+                                and not (trinket_bot.in_present_drop_window() and trinket_bot.is_present_drop_item(item.Name)) then
                                 task.spawn(drop_item, item)
                             end
                         end
