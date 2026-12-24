@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius70) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius70)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius71) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius71)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13907,7 +13907,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
             end
 
             -- Items that come out of a Present and are handled at once: dropped (Howler Friend through the Howler Friend drop), Ice Essence is popped.
-            trinket_bot.present_drop_keys = {"nightstone", "lannis", "whitekingamulet", "howlerfriend", "iceessence"}
+            trinket_bot.present_drop_keys = {"nightstone", "lannis", "whitekingamulet", "howlerfriend", "iceessence", "telorum", "trahere"}
             trinket_bot.is_present_drop_item = function(item_name)
                 local compact = string.lower((tostring(item_name):gsub("%s", "")))
                 for _, key in ipairs(trinket_bot.present_drop_keys) do
@@ -26648,8 +26648,8 @@ end
                         end
                     end
 
-                    -- Came out of a popped Present: Night Stone / Lannis / White King Amulet / Howler Friend are dropped, Ice Essence is
-                    -- popped, all at once (an item that is in "Trinkets to Kick On" is never dropped: the kick sequence owns it).
+                    -- Came out of a popped Present: Night Stone / Lannis / White King Amulet / Howler Friend are dropped, Ice Essence /
+                    -- Scroll of Telorum / Scroll of Trahere are popped, all at once (an item that is in "Trinkets to Kick On" is never dropped: the kick sequence owns it).
                     if trinket_bot.in_present_drop_window() and trinket_bot.is_present_drop_item(obj.Name) then
                         local is_kick_item = false
                         if Toggles.KickOnTrinket and Toggles.KickOnTrinket.Value and Options.KickTrinketList
