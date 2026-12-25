@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius73) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius73)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius74) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius74)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13920,6 +13920,32 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                 return trinket_bot.present_drop_until ~= nil and tick() < trinket_bot.present_drop_until
             end
 
+            -- When the Roblox window is NOT focused (alt-tabbed) the virtual mouse click is ignored by the game, so the tool is
+            -- also activated directly (Tool:Activate). Used after every click the bot makes on a Present / Ice Essence / scroll.
+            trinket_bot.window_focused = true
+            pcall(function()
+                local input_service = game:GetService("UserInputService")
+                input_service.WindowFocused:Connect(function() trinket_bot.window_focused = true end)
+                input_service.WindowFocusReleased:Connect(function() trinket_bot.window_focused = false end)
+            end)
+            trinket_bot.activate_tool_if_unfocused = function(tool)
+                if not tool then return end
+                local focused = trinket_bot.window_focused
+                if type(isrbxactive) == "function" then
+                    local ok_active, active = pcall(isrbxactive)
+                    if ok_active then focused = active end
+                end
+                if focused then return end
+                if not trinket_bot.unfocused_click_notified then
+                    trinket_bot.unfocused_click_notified = true
+                    library:Notify("Roblox window not focused - activating the tool directly")
+                end
+                local ok_activate = pcall(function() tool:Activate() end)
+                if not ok_activate and type(firesignal) == "function" then
+                    pcall(function() firesignal(tool.Activated) end)
+                end
+            end
+
             -- Everything that must be true before a Present is touched (safety always has priority).
             trinket_bot.can_pop_present = function()
                 local character = plr.Character
@@ -14024,6 +14050,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                         library:Notify("Present - clicking to pop it")
                         trinket_bot.present_drop_until = tick() + 25
                         trigger_madrasian_left_click(get_default_mouse_payload())
+                        trinket_bot.activate_tool_if_unfocused(tool)
                         clicks += 1
                         task.wait(1.2)
 
@@ -26580,6 +26607,9 @@ end
 
                                 if utility and utility.LeftClick then
                                     utility:LeftClick()
+                                end
+                                if trinket_bot.activate_tool_if_unfocused then
+                                    trinket_bot.activate_tool_if_unfocused(item)
                                 end
                             end
 
