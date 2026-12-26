@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius74) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius74)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius75) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius75)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -13099,6 +13099,8 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
 
             trinket_bot.equip_hold_weapon = function()
                 if trinket_bot.madrasian_action_in_progress then return end
+                -- a drop (Howler Friend / Auto Drop) is holding its own tool: do not swap the weapon in underneath it
+                if trinket_bot.is_dropping and trinket_bot.is_dropping() then return end
                 local weapon_name = trinket_bot.get_hold_weapon_name()
                 if weapon_name == "None" then return end
                 local character = plr.Character
@@ -19323,6 +19325,10 @@ end
                         trinkets_list[#trinkets_list + 1] = object
                     end
                 end))
+
+                trinket_bot.is_dropping = function()
+                    return currently_dropping == true or howler_guard.busy == true
+                end
 
                 auto_trinket_connection = track_connection("auto_trinket", utility:Connection(rs.Heartbeat, LPH_NO_VIRTUALIZE(function()
                     if not plr.Character or shared.is_unloading or not trinket_bot.path_running then return end
