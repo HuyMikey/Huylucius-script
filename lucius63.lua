@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius75) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius75)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius76) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius76)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -22042,7 +22042,7 @@ function GachaBot:hopForModerator(token, moderator)
     return self:hopForThreat(token, (self.botLabel or "Gacha bot") .. " moderator hop", self.cachedModeratorReason or "Moderator", moderator.Name)
 end
 
--- Another player holding Viribus (equipped or in the backpack) within 50 studs of the bot.
+-- Another player holding Viribus (equipped) within 50 studs of the bot.
 function GachaBot:findViribusHolder()
     local root = self:getCharacterRoot(self.player)
     if not root then return nil end
@@ -22050,10 +22050,9 @@ function GachaBot:findViribusHolder()
         if target ~= self.player and not self:isWhitelisted(target) then
             local target_root = self:getCharacterRoot(target)
             if target_root and (target_root.Position - root.Position).Magnitude <= 50 then
-                local backpack = target:FindFirstChildOfClass("Backpack")
+                -- only a Viribus that is EQUIPPED (in the character's hands) counts; one in the backpack does not
                 local held = target.Character and target.Character:FindFirstChild("Viribus")
-                local stowed = backpack and backpack:FindFirstChild("Viribus")
-                if (held and held:IsA("Tool")) or (stowed and stowed:IsA("Tool")) then
+                if held and held:IsA("Tool") then
                     return target
                 end
             end
