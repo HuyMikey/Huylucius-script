@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius77) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius77)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius78) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius78)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -16056,9 +16056,9 @@ end
                     current_count = tonumber(mem:GetItem("serverhop_count")) or 0
                 end
 
-                if current_count > 0 and current_count % 30 == 0 and utility then
+                if current_count > 0 and current_count % 15 == 0 and utility then
                     utility:clear_server_history()
-                    library:Notify("Server cache cleared (30 serverhops)")
+                    library:Notify("Server cache cleared (15 serverhops)")
                 end
 
                 local httpService = Services.HttpService
