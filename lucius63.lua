@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius78) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius78)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius80) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius80)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -18649,7 +18649,7 @@ end
                     end)))
                 end
 
-                -- Dangerous Skills/Items (1500 studs): same behavior as Dangerous Spells, bigger range.
+                -- Dangerous Skills/Items (1000 studs): same behavior as Dangerous Spells, bigger range.
                 local dangerous_items_1500 = Options.DangerousItems1500 and Options.DangerousItems1500.Value or {}
                 if next(dangerous_items_1500) ~= nil then
                     local stay_in_server_items = Toggles.StayInServer and Toggles.StayInServer.Value or false
@@ -18661,7 +18661,7 @@ end
                                     local other_hrp = other_player.Character and FindFirstChild(other_player.Character, "HumanoidRootPart")
                                     local dist = other_hrp and (bot_hrp_items.Position - other_hrp.Position).Magnitude or 99999
 
-                                    if dist <= 1500 then
+                                    if dist <= 1000 then
                                         local containers = {}
                                         if other_player.Character then table.insert(containers, other_player.Character) end
 
@@ -18694,7 +18694,7 @@ end
                         for _, other_player in next, plrs:GetPlayers() do
                             if other_player ~= plr then
                                 local other_hrp = other_player.Character and FindFirstChild(other_player.Character, "HumanoidRootPart")
-                                if other_hrp and (bot_hrp.Position - other_hrp.Position).Magnitude <= 1500 then
+                                if other_hrp and (bot_hrp.Position - other_hrp.Position).Magnitude <= 1000 then
                                     local containers = {}
                                     if other_player.Character then table.insert(containers, other_player.Character) end
 
@@ -23499,7 +23499,50 @@ function DayFarm.new(context)
     -- the whitelist (friends / allies) is the same list as in the Gacha Bot tab
     self.whitelist = context.gacha_bot and context.gacha_bot.whitelist or {}
     self.serverHistoryKey = "DayFarmRecentServers_" .. tostring(game.PlaceId)
+    self.chairSelection = "None"
+    pcall(function()
+        if self.mem:HasItem("dayfarm_chair") then
+            self.chairSelection = tostring(self.mem:GetItem("dayfarm_chair"))
+        end
+    end)
     return self
+end
+
+-- Chair (same mechanism as the Gacha Bot, own controls: DayFarmUseChair / DayFarmChair)
+function DayFarm:refreshChairChoices()
+    local dropdown = self.options and self.options.DayFarmChair
+    if not dropdown then return end
+    local selected = tostring(self.chairSelection or "None")
+    local names, seen = self:getChairTools()
+    self.refreshingChairChoices = true
+    dropdown:SetValues(names)
+    dropdown:SetValue(seen[selected] and selected or "None")
+    self.refreshingChairChoices = false
+end
+
+function DayFarm:ensureChair(token)
+    if not self:getToggle("DayFarmUseChair", false) or self:isSeatedInChair() then return true end
+    local name = tostring(self.chairSelection or "None")
+    local tool = self:findTool(name)
+    if not tool or lower(self:getToolType(tool)) ~= "chair" then
+        self:refreshChairChoices()
+        return false
+    end
+    self.action = "CHAIR"
+    for _ = 1, 4 do
+        if not self:isCurrent(token) or self.threatHopping or self:isSeatedInChair() then break end
+        local character = self.player.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if humanoid and tool.Parent ~= character then pcall(humanoid.EquipTool, humanoid, tool) end
+        task.wait(0.1)
+        pcall(tool.Activate, tool)
+        local deadline = os.clock() + 0.75
+        repeat task.wait(0.05)
+        until self:isSeatedInChair() or os.clock() >= deadline or not self:isCurrent(token) or self.threatHopping
+        tool = self:findTool(name) or tool
+    end
+    self.action = nil
+    return self:isSeatedInChair()
 end
 
 -- nothing to persist besides the "dayfarmbot_started" flag in mem
@@ -23581,6 +23624,7 @@ function DayFarm:handleSpawned(token)
     if self.spawnCharacter ~= character then
         self.spawnCharacter = character
         self.spawnedAt = os.clock()
+        self:refreshChairChoices()
     end
 
     -- Started while already in the world: nobody knows how old this ForceField is -> menu first, then farm from a fresh spawn.
@@ -23614,6 +23658,7 @@ function DayFarm:handleSpawned(token)
         self:setState("MENU", "ForceField almost over")
         return self:menuUntilSuccess(token, false)
     end
+    self:ensureChair(token)
     self:setState("DAY FARM", string.format("AFK in the ForceField - menu in %ds", math.ceil(menuAfter - age)))
 end
 
@@ -23738,6 +23783,34 @@ function DayFarm:BuildUI(tab)
         Placeholder = "80",
         Tooltip = "Seconds after the spawn before going back to the menu. The ForceField lasts about 90s. If it disappears earlier the bot goes to the menu at once.",
     })
+    main:AddDivider()
+    local chairValues, chairSeen = self:getChairTools()
+    main:AddToggle("DayFarmUseChair", {
+        Text = "Use Chair",
+        Default = false,
+    })
+    main:AddDropdown("DayFarmChair", {
+        Text = "Chair",
+        Values = chairValues,
+        Default = chairSeen[self.chairSelection] and self.chairSelection or "None",
+        Multi = false,
+        Searchable = false,
+        AllowNull = false,
+    })
+    main:AddButton({
+        Text = "Refresh Chairs",
+        Func = function() self:refreshChairChoices() end,
+    })
+    do
+        local chairDropdown = self.options.DayFarmChair
+        if chairDropdown then
+            chairDropdown:OnChanged(function()
+                if self.refreshingChairChoices then return end
+                self.chairSelection = tostring(chairDropdown.Value or "None")
+                pcall(function() self.mem:SetItem("dayfarm_chair", self.chairSelection) end)
+            end)
+        end
+    end
     main:AddLabel("DayFarmInfo", {
         Text = "Safety: a moderator = menu + serverhop. A player holding Viribus within 50 studs = menu + serverhop. Nearby players are ignored while the ForceField is on. The whitelist is shared with the Gacha Bot tab.",
         DoesWrap = true,
@@ -24600,8 +24673,8 @@ end)
             })
 
             group_trinket_bot:AddDropdown("DangerousItems1500", {
-                Text = "Dangerous Skills/Items (1500 studs)",
-                Tooltip = "Instant menu + serverhop if another player HOLDS (has equipped) one of these within 1500 studs. Works like Emergency Serverhop Conditions, but only inside 1500 studs.",
+                Text = "Dangerous Skills/Items (1000 studs)",
+                Tooltip = "Instant menu + serverhop if another player HOLDS (has equipped) one of these within 1000 studs. Works like Emergency Serverhop Conditions, but only inside 1000 studs.",
                 Values = {"Pebble", "Celeritas"},
                 Multi = true,
                 Default = {"Pebble", "Celeritas"},
@@ -29064,7 +29137,7 @@ end
                 shared.SaveManager:SetFolder(config_folder)
                 shared.ThemeManager:SetFolder("HYDROXIDE")
 
-                shared.SaveManager:SetIgnoreIndexes({ "SavedPaths", "GachaBot", "GachaChair", "GachaWhitelist", "GachaWhitelistName", "DayFarmBot" })
+                shared.SaveManager:SetIgnoreIndexes({ "SavedPaths", "GachaBot", "GachaChair", "GachaWhitelist", "GachaWhitelistName", "DayFarmBot", "DayFarmChair" })
 
                 shared.SaveManager.OnConfigLoaded = function(configName)
                     if cheat_client.config.persistent_configs and mem and configName then
