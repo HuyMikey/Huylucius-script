@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius80) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius80)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius81) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius81)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -18201,19 +18201,19 @@ end
                     return
                 end
 
-                -- Ice Dragon within 30 studs right after spawning: do NOT start the path. Wait out the 5s
+                -- Ice Dragon within 50 studs right after spawning: do NOT start the path. Wait out the 5s
                 -- (ForceField / inventory load), then menu + serverhop.
                 if not test_mode then
                     local spawn_hrp = plr.Character and FindFirstChild(plr.Character, "HumanoidRootPart")
-                    if spawn_hrp and trinket_bot.ice_dragon_near(spawn_hrp.Position, 30) then
+                    if spawn_hrp and trinket_bot.ice_dragon_near(spawn_hrp.Position, 50) then
                         trinket_bot.path_running = false
                         trinket_bot.cancel_movement()
-                        library:Notify("Ice Dragon within 30 studs at spawn - not starting the path, waiting 5s then serverhop")
+                        library:Notify("Ice Dragon within 50 studs at spawn - not starting the path, waiting 5s then serverhop")
                         if utility then
-                            utility:plain_webhook("@everyone Ice Dragon within 30 studs at spawn - serverhopping without starting the path")
+                            utility:plain_webhook("@everyone Ice Dragon within 50 studs at spawn - serverhopping without starting the path")
                         end
                         if not trinket_bot.spawn_wait_before_hop() then return end
-                        SafeServerhop("Ice Dragon within 30 studs at spawn")
+                        SafeServerhop("Ice Dragon within 50 studs at spawn")
                         return
                     end
                 end
