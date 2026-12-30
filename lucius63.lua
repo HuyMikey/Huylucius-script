@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius81) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius81)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius82) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius82)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -21875,13 +21875,22 @@ function GachaBot:getToolType(tool)
     return nil
 end
 
+-- A tool is a chair when its ToolType says so, or (new) when its name is a chair name (Wrapped Chair, Wooden Chair,
+-- Ice Chair, Dusk Chair, any "... Chair" / "... Armchair", Altum's Avatar).
+function GachaBot:isChairTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    if lower(self:getToolType(tool)) == "chair" then return true end
+    local compact = lower(tool.Name):gsub("[^%a]", "")
+    return compact:find("chair", 1, true) ~= nil or compact == "altumsavatar"
+end
+
 function GachaBot:getChairTools()
     local names, seen = {"None"}, {None = true}
     local containers = {self.player:FindFirstChildOfClass("Backpack"), self.player.Character}
     for _, container in ipairs(containers) do
         if container then
             for _, tool in ipairs(container:GetChildren()) do
-                if lower(self:getToolType(tool)) == "chair" and not seen[tool.Name] then
+                if self:isChairTool(tool) and not seen[tool.Name] then
                     seen[tool.Name] = true
                     names[#names + 1] = tool.Name
                 end
@@ -21919,17 +21928,27 @@ end
 
 function GachaBot:isSeatedInChair()
     local character = self.player.Character
-    local chair = character and character:FindFirstChild("Chair")
-    if not chair then return false end
-    local seat = chair:FindFirstChild("Seat", true)
-    return seat == nil or seat:FindFirstChild("ChairWeld") ~= nil
+    if not character then return false end
+    local chair = character:FindFirstChild("Chair")
+    if chair then
+        local seat = chair:FindFirstChild("Seat", true)
+        if seat == nil or seat:FindFirstChild("ChairWeld") ~= nil then return true end
+    end
+    -- other chairs (e.g. Wrapped Chair) may build their seat differently: also accept a ChairWeld anywhere in the
+    -- character, a child whose name contains "chair", or Humanoid.Sit
+    if character:FindFirstChild("ChairWeld", true) then return true end
+    for _, child in ipairs(character:GetChildren()) do
+        if child ~= chair and not child:IsA("Tool") and lower(child.Name):find("chair", 1, true) then return true end
+    end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    return humanoid ~= nil and humanoid.Sit == true
 end
 
 function GachaBot:ensureChair(token)
     if not self:getToggle("GachaUseChair", false) or self:isSeatedInChair() then return true end
     local name = tostring(self.sessionChair or self.chairSelection or self:getOption("GachaChair", "None"))
     local tool = self:findTool(name)
-    if not tool or lower(self:getToolType(tool)) ~= "chair" then
+    if not tool or not self:isChairTool(tool) then
         self:refreshChairChoices()
         return false
     end
@@ -23524,7 +23543,7 @@ function DayFarm:ensureChair(token)
     if not self:getToggle("DayFarmUseChair", false) or self:isSeatedInChair() then return true end
     local name = tostring(self.chairSelection or "None")
     local tool = self:findTool(name)
-    if not tool or lower(self:getToolType(tool)) ~= "chair" then
+    if not tool or not self:isChairTool(tool) then
         self:refreshChairChoices()
         return false
     end
