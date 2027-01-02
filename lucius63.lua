@@ -7894,7 +7894,7 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
         local Toggles = library.Toggles
 
         local window = library:CreateWindow({
-            Title = HXD_UserNote and string.format("Lucius Hub (Lucius82) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius82)",
+            Title = HXD_UserNote and string.format("Lucius Hub (Lucius85) | %s", HXD_UserNote:sub(1,1):upper() .. HXD_UserNote:sub(2)) or "Lucius Hub (Lucius85)",
             NotifySide = "Left",
             Footer = "",
             Center = true,
@@ -14051,7 +14051,17 @@ if game.PlaceId == 3541987450 or game.PlaceId == 5208655184 or game.PlaceId == 1
                         local before = trinket_bot.present_signature(tool)
                         library:Notify("Present - clicking to pop it")
                         trinket_bot.present_drop_until = tick() + 25
-                        trigger_madrasian_left_click(get_default_mouse_payload())
+                        -- same click as popping Scroll of Telorum / Trahere / Ice Essence (drop_item's use_equipped_item)
+                        task.spawn(function()
+                            if vim then
+                                vim:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+                                task.wait(math.random(1, 15) / 1000)
+                                vim:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+                            end
+                        end)
+                        if utility and utility.LeftClick then
+                            utility:LeftClick()
+                        end
                         trinket_bot.activate_tool_if_unfocused(tool)
                         clicks += 1
                         task.wait(1.2)
@@ -21881,7 +21891,8 @@ function GachaBot:isChairTool(tool)
     if not tool or not tool:IsA("Tool") then return false end
     if lower(self:getToolType(tool)) == "chair" then return true end
     local compact = lower(tool.Name):gsub("[^%a]", "")
-    return compact:find("chair", 1, true) ~= nil or compact == "altumsavatar"
+    return compact:find("chair", 1, true) ~= nil or compact:find("crowsbranch", 1, true) ~= nil or compact == "altumsavatar"
+        or compact == "bannerofaltum" or compact == "bannerofsolan" or compact == "bannerofardor"
 end
 
 function GachaBot:getChairTools()
